@@ -5,6 +5,7 @@ using Microsoft.Extensions.Hosting;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.IO;
 
 namespace VentroxLicenseCenter;
 
