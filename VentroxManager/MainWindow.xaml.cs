@@ -156,7 +156,7 @@ public sealed class AccountAddChoiceWindow : Window
         var login = new Button { Content = "Логин и пароль (войти в браузере)", Height = 36, Margin = new Thickness(0,0,0,10) };
         var cookie = new Button { Content = "Cookie аккаунта", Height = 36, Margin = new Thickness(0,0,0,10) };
         var cancel = new Button { Content = "Отмена", Height = 30, Width = 90, HorizontalAlignment = HorizontalAlignment.Right, IsCancel = true };
-        login.Click += (_, _) => { LoginSelected = true; DialogResult = true; Close(); };
+        login.Click += (_, _) => { LoginSelected = true; DialogResult = true; };
         cookie.Click += (_, _) => { LoginSelected = false; DialogResult = true; Close(); };
         panel.Children.Add(login); panel.Children.Add(cookie); panel.Children.Add(cancel); Content = panel;
     }
