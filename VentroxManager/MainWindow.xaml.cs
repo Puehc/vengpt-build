@@ -101,6 +101,26 @@ public partial class MainWindow : Window
         SetStatus($"В очередь добавлено: {added}. Невалидные и непроверенные аккаунты не добавляются.");
     }
 
+    private void Run_Click(object sender, RoutedEventArgs e)
+    {
+        var place = PlaceIdBox.Text.Trim();
+        if (!long.TryParse(place, out _)) { SetStatus(IsEnglish ? "Enter a valid Place ID." : "Укажите корректный Place ID."); return; }
+        var entered = JobIdBox.Text.Trim();
+        var job = ExtractJobId(entered) ?? entered;
+        if (string.IsNullOrWhiteSpace(job)) { SetStatus(IsEnglish ? "Enter a Job ID or supported server link." : "Укажите Job ID или поддерживаемую ссылку на сервер."); return; }
+        JobIdBox.Text = job;
+        _placeId = place; _jobId = job;
+        Directory.CreateDirectory(Path.GetDirectoryName(_settingsPath)!);
+        File.WriteAllText(_settingsPath, JsonSerializer.Serialize(new AppSettings(_placeId, _jobId)));
+        var target = $"https://www.roblox.com/games/start?placeId={Uri.EscapeDataString(place)}&gameInstanceId={Uri.EscapeDataString(job)}";
+        try
+        {
+            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+            SetStatus(IsEnglish ? "Opening the selected Roblox server in your default browser." : "Открываю выбранный сервер Roblox в браузере по умолчанию.");
+        }
+        catch (Exception ex) { SetStatus((IsEnglish ? "Could not open Roblox: " : "Не удалось открыть Roblox: ") + ex.Message); }
+    }
+
     private void QueueRemove_Click(object sender, RoutedEventArgs e)
     { foreach (var item in QueueGrid.SelectedItems.Cast<AccountItem>().ToList()) _queue.Remove(item); SetStatus("Выбранные аккаунты удалены из очереди."); }
     private void QueueClear_Click(object sender, RoutedEventArgs e) { _queue.Clear(); SetStatus("Очередь очищена."); }
