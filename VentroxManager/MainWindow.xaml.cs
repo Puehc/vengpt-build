@@ -35,7 +35,7 @@ public partial class MainWindow : Window
         {
             try
             {
-                Process.Start(new ProcessStartInfo("https://www.roblox.com/login") { UseShellExecute = true });
+                if (!OpenInGuestBrowser("https://www.roblox.com/login")) throw new InvalidOperationException("Не найден Microsoft Edge или Google Chrome для запуска в гостевом режиме.");
                 MessageBox.Show(this, "Войдите на официальном сайте Roblox в открывшемся браузере. Приложение не получает и не сохраняет пароль. После входа вернитесь сюда и укажите Username.", "Вход через браузер", MessageBoxButton.OK, MessageBoxImage.Information);
                 AddUsernameDialog();
             }
@@ -115,8 +115,8 @@ public partial class MainWindow : Window
         var target = $"https://www.roblox.com/games/start?placeId={Uri.EscapeDataString(place)}&gameInstanceId={Uri.EscapeDataString(job)}";
         try
         {
-            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
-            SetStatus(IsEnglish ? "Opening the selected Roblox server in your default browser." : "Открываю выбранный сервер Roblox в браузере по умолчанию.");
+            if (!OpenInGuestBrowser(target)) { SetStatus(IsEnglish ? "Microsoft Edge or Google Chrome was not found. Install one to open Roblox in Guest mode." : "Не найден Microsoft Edge или Google Chrome. Установите один из них для открытия Roblox в гостевом режиме."); return; }
+            SetStatus(IsEnglish ? "Opening the selected Roblox server in a separate Guest browser session." : "Открываю выбранный сервер Roblox в отдельном гостевом сеансе браузера.");
         }
         catch (Exception ex) { SetStatus((IsEnglish ? "Could not open Roblox: " : "Не удалось открыть Roblox: ") + ex.Message); }
     }
@@ -127,8 +127,8 @@ public partial class MainWindow : Window
     private void OpenGame_Click(object sender, RoutedEventArgs e)
     {
         if (!long.TryParse(_placeId, out _)) { SetStatus("Некорректный Place ID в настройках."); return; }
-        Process.Start(new ProcessStartInfo($"https://www.roblox.com/games/{_placeId}") { UseShellExecute = true });
-        SetStatus("Открыта страница Roblox. Автоматический вход в аккаунты не выполняется.");
+        if (!OpenInGuestBrowser($"https://www.roblox.com/games/{_placeId}")) { SetStatus(IsEnglish ? "Microsoft Edge or Google Chrome was not found." : "Не найден Microsoft Edge или Google Chrome."); return; }
+        SetStatus(IsEnglish ? "Roblox opened in a separate Guest browser session." : "Страница Roblox открыта в отдельном гостевом сеансе браузера.");
     }
 
     private void SaveSettings_Click(object sender, RoutedEventArgs e)
@@ -141,6 +141,34 @@ public partial class MainWindow : Window
         Directory.CreateDirectory(Path.GetDirectoryName(_settingsPath)!);
         File.WriteAllText(_settingsPath, JsonSerializer.Serialize(new AppSettings(_placeId, _jobId)));
         SetStatus(IsEnglish ? "Settings saved." : "Настройки сохранены.");
+    }
+
+    // Opens Roblox in a browser Guest session so the normal browser profile and its signed-in account are not reused.
+    private static bool OpenInGuestBrowser(string url)
+    {
+        var candidates = new[]
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Microsoft", "Edge", "Application", "msedge.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Microsoft", "Edge", "Application", "msedge.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "Edge", "Application", "msedge.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Google", "Chrome", "Application", "chrome.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Google", "Chrome", "Application", "chrome.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Google", "Chrome", "Application", "chrome.exe")
+        };
+
+        foreach (var executable in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!File.Exists(executable)) continue;
+            var isEdge = Path.GetFileName(executable).Equals("msedge.exe", StringComparison.OrdinalIgnoreCase);
+            var args = isEdge ? $"--guest \"{url}\"" : $"--guest \"{url}\"";
+            try
+            {
+                Process.Start(new ProcessStartInfo(executable, args) { UseShellExecute = false });
+                return true;
+            }
+            catch { /* Try the next installed supported browser. */ }
+        }
+        return false;
     }
 
     private static string? ExtractJobId(string input)
