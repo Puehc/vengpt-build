@@ -43,9 +43,16 @@ public partial class MainWindow : Window
                     throw new InvalidOperationException(IsEnglish
                         ? "No supported browser was found. Select or install Chrome or Edge in Settings."
                         : "Поддерживаемый браузер не найден. Выберите или установите Chrome или Edge в настройках.");
-                SetStatus(IsEnglish
-                    ? "Roblox login opened in Guest mode."
-                    : "Страница входа Roblox открыта в гостевом режиме.");
+
+                var continueAdding = MessageBox.Show(this,
+                    IsEnglish
+                        ? "Complete the Roblox sign-in in the Guest browser. When you are finished, return here and click OK to add the account by username."
+                        : "Завершите вход в Roblox в гостевом браузере. После входа вернитесь сюда и нажмите OK, чтобы добавить аккаунт по Username.",
+                    IsEnglish ? "Roblox sign-in" : "Вход в Roblox",
+                    MessageBoxButton.OKCancel,
+                    MessageBoxImage.Information);
+                if (continueAdding == MessageBoxResult.OK)
+                    AddUsernameDialog();
             }
             catch (Exception ex)
             {
