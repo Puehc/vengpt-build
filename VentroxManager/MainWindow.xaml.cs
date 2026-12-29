@@ -16,12 +16,14 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<AccountItem> _queue = new();
     private readonly string _settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ventrox", "settings.json");
     private string _placeId = "10449761463";
+    private string _jobId = "";
 
     public MainWindow()
     {
         InitializeComponent();
         AccountsGrid.ItemsSource = _accounts; QueueGrid.ItemsSource = _queue;
         LoadSettings();
+        ApplyLanguage(true);
         AccountsGrid.SelectionChanged += (_, _) => { };
     }
 
@@ -111,11 +113,93 @@ public partial class MainWindow : Window
 
     private void SaveSettings_Click(object sender, RoutedEventArgs e)
     {
-        if (!long.TryParse(PlaceIdBox.Text.Trim(), out _)) { SetStatus("Place ID должен быть числом."); return; }
+        if (!long.TryParse(PlaceIdBox.Text.Trim(), out _)) { SetStatus(IsEnglish ? "Place ID must be a number." : "Place ID должен быть числом."); return; }
         _placeId = PlaceIdBox.Text.Trim();
+        var entered = JobIdBox.Text.Trim();
+        _jobId = ExtractJobId(entered) ?? entered;
+        JobIdBox.Text = _jobId;
         Directory.CreateDirectory(Path.GetDirectoryName(_settingsPath)!);
-        File.WriteAllText(_settingsPath, JsonSerializer.Serialize(new AppSettings(_placeId)));
-        SetStatus("Настройки сохранены.");
+        File.WriteAllText(_settingsPath, JsonSerializer.Serialize(new AppSettings(_placeId, _jobId)));
+        SetStatus(IsEnglish ? "Settings saved." : "Настройки сохранены.");
+    }
+
+    private static string? ExtractJobId(string input)
+    {
+        if (string.IsNullOrWhiteSpace(input)) return null;
+        if (Guid.TryParse(input, out var direct)) return direct.ToString();
+        if (Uri.TryCreate(input, UriKind.Absolute, out var uri))
+        {
+            var query = uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries);
+            foreach (var pair in query)
+            {
+                var parts = pair.Split('=', 2);
+                if (parts.Length == 2 && new[] { "gameInstanceId", "jobId", "serverId", "serverInstanceId", "instanceId" }.Contains(Uri.UnescapeDataString(parts[0]), StringComparer.OrdinalIgnoreCase))
+                {
+                    var value = Uri.UnescapeDataString(parts[1]);
+                    if (Guid.TryParse(value, out var id)) return id.ToString();
+                    if (!string.IsNullOrWhiteSpace(value)) return value;
+                }
+            }
+            var last = uri.Segments.LastOrDefault()?.Trim('/');
+            if (Guid.TryParse(last, out var pathId)) return pathId.ToString();
+        }
+        return null;
+    }
+
+    private bool IsEnglish => LanguageBox?.SelectedIndex != 1;
+    private void Language_Changed(object sender, SelectionChangedEventArgs e) => ApplyLanguage(IsEnglish);
+    private void ApplyLanguage(bool english)
+    {
+        if (PageTitle == null) return;
+        PageTitle.Text = english ? "Home" : "Главная";
+        PageSubtitle.Text = english ? "Manage your accounts" : "Управление аккаунтами";
+        var buttons = new Dictionary<string, string>
+        {
+            ["Home"]="Главная", ["Queue"]="Очередь", ["Settings"]="Настройки", ["About"]="О программе",
+            ["Add account"]="Добавить аккаунт", ["Check accounts"]="Проверить аккаунты",
+            ["Delete selected"]="Удалить выбранные", ["Run"]="Запустить",
+            ["Remove from queue"]="Убрать из очереди", ["Clear queue"]="Очистить очередь",
+            ["Open game page"]="Открыть страницу игры", ["Save settings"]="Сохранить настройки"
+        };
+        foreach (var b in FindVisualChildren<Button>(this))
+        {
+            var key = buttons.FirstOrDefault(p => p.Key == b.Content?.ToString());
+            var en = buttons.Keys.FirstOrDefault(k => buttons[k] == b.Content?.ToString());
+            if (english && en != null) b.Content = en;
+            else if (!english && key.Key != null) b.Content = key.Value;
+        }
+        var texts = new Dictionary<string, string>
+        {
+            ["ACCOUNTS"]="СПИСОК АККАУНТОВ", ["ACCOUNT QUEUE"]="ОЧЕРЕДЬ АККАУНТОВ",
+            ["Accounts: 0"]="Аккаунтов: 0", ["Event log"]="Журнал событий",
+            ["Place ID"]="ID плейса", ["Job ID / RoQol link"]="Job ID / ссылка RoQol",
+            ["Language"]="Язык", ["SETTINGS"]="НАСТРОЙКИ", ["GAME SETTINGS"]="НАСТРОЙКИ ИГРЫ"
+        };
+        foreach (var t in FindVisualChildren<TextBlock>(this))
+        {
+            var key = texts.FirstOrDefault(p => p.Value == t.Text);
+            if (english && key.Key != null) t.Text = key.Key;
+            else if (!english && texts.TryGetValue(t.Text, out var translated)) t.Text = translated;
+        }
+        foreach (var grid in FindVisualChildren<DataGrid>(this))
+            foreach (var col in grid.Columns)
+            {
+                if (english && col.Header?.ToString() == "Статус") col.Header = "Status";
+                else if (english && col.Header?.ToString() == "Добавлен") col.Header = "Added";
+                else if (!english && col.Header?.ToString() == "Status") col.Header = "Статус";
+                else if (!english && col.Header?.ToString() == "Added") col.Header = "Добавлен";
+            }
+        if (AccountCount != null) AccountCount.Text = english ? $"Accounts: {_accounts.Count}   •   In queue: {_queue.Count}" : $"Аккаунтов: {_accounts.Count}   •   В очереди: {_queue.Count}";
+    }
+
+    private static IEnumerable<T> FindVisualChildren<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(parent, i);
+            if (child is T typed) yield return typed;
+            foreach (var descendant in FindVisualChildren<T>(child)) yield return descendant;
+        }
     }
 
     private void ShowView(string view, string title, string subtitle)
@@ -126,20 +210,21 @@ public partial class MainWindow : Window
         AboutView.Visibility = view == "about" ? Visibility.Visible : Visibility.Collapsed;
         PageTitle.Text = title; PageSubtitle.Text = subtitle;
     }
-    private void AccountsNav_Click(object s, RoutedEventArgs e) => ShowView("accounts", "Аккаунты", "Добавление, импорт и проверка Roblox usernames");
-    private void QueueNav_Click(object s, RoutedEventArgs e) => ShowView("queue", "Очередь", "Управление аккаунтами в очереди");
-    private void SettingsNav_Click(object s, RoutedEventArgs e) => ShowView("settings", "Настройки", "Параметры Roblox");
-    private void AboutNav_Click(object s, RoutedEventArgs e) => ShowView("about", "О программе", "Информация и журнал событий");
-    private void UpdateCounts() => AccountCount.Text = $"Аккаунтов: {_accounts.Count}   •   В очереди: {_queue.Count}";
+    private void AccountsNav_Click(object s, RoutedEventArgs e) => ShowView("accounts", IsEnglish ? "Home" : "Главная", IsEnglish ? "Manage your accounts" : "Управление аккаунтами");
+    private void QueueNav_Click(object s, RoutedEventArgs e) => ShowView("queue", IsEnglish ? "Queue" : "Очередь", IsEnglish ? "Manage queued accounts" : "Управление аккаунтами в очереди");
+    private void SettingsNav_Click(object s, RoutedEventArgs e) => ShowView("settings", IsEnglish ? "Settings" : "Настройки", IsEnglish ? "Application settings" : "Настройки приложения");
+    private void AboutNav_Click(object s, RoutedEventArgs e) => ShowView("about", IsEnglish ? "About" : "О программе", IsEnglish ? "Information and event log" : "Информация и журнал событий");
+    private void UpdateCounts() => AccountCount.Text = IsEnglish ? $"Accounts: {_accounts.Count}   •   In queue: {_queue.Count}" : $"Аккаунтов: {_accounts.Count}   •   В очереди: {_queue.Count}";
     private void SetStatus(string message) => StatusText.Text = message;
     private void Log(string message) { if (LogBox != null) LogBox.AppendText($"[{DateTime.Now:HH:mm:ss}] {message}\n"); }
 
     private void LoadSettings()
     {
-        try { if (File.Exists(_settingsPath)) { var s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_settingsPath)); if (s != null) _placeId = s.PlaceId; } } catch { }
+        try { if (File.Exists(_settingsPath)) { var s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_settingsPath)); if (s != null) { _placeId = s.PlaceId; _jobId = s.JobId ?? ""; } } } catch { }
         PlaceIdBox.Text = _placeId;
+        JobIdBox.Text = _jobId;
     }
-    private sealed record AppSettings(string PlaceId);
+    private sealed record AppSettings(string PlaceId, string? JobId = null);
 }
 
 
