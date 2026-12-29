@@ -1,1 +1,0 @@
-namespace VentroxLicenseCenter; public partial class App : System.Windows.Application { }
