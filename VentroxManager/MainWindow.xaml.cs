@@ -17,6 +17,8 @@ public partial class MainWindow : Window
     private readonly string _settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Ventrox", "settings.json");
     private string _placeId = "10449761463";
     private string _jobId = "";
+    private string _selectedBrowserPath = "";
+    private bool _loadingBrowserSettings;
 
     public MainWindow()
     {
@@ -24,6 +26,7 @@ public partial class MainWindow : Window
         AccountsGrid.ItemsSource = _accounts; QueueGrid.ItemsSource = _queue;
         LoadSettings();
         ApplyLanguage(true);
+        _ = RefreshBrowsersAsync(false);
         AccountsGrid.SelectionChanged += (_, _) => { };
     }
 
@@ -35,7 +38,7 @@ public partial class MainWindow : Window
         {
             try
             {
-                if (!OpenInGuestBrowser("https://www.roblox.com/login")) throw new InvalidOperationException("Не найден Microsoft Edge или Google Chrome для запуска в гостевом режиме.");
+                if (!OpenInSelectedBrowser("https://www.roblox.com/login")) throw new InvalidOperationException("Не найден Microsoft Edge или Google Chrome для запуска в гостевом режиме.");
                 MessageBox.Show(this, "Войдите на официальном сайте Roblox в открывшемся браузере. Приложение не получает и не сохраняет пароль. После входа вернитесь сюда и укажите Username.", "Вход через браузер", MessageBoxButton.OK, MessageBoxImage.Information);
                 AddUsernameDialog();
             }
@@ -111,11 +114,11 @@ public partial class MainWindow : Window
         JobIdBox.Text = job;
         _placeId = place; _jobId = job;
         Directory.CreateDirectory(Path.GetDirectoryName(_settingsPath)!);
-        File.WriteAllText(_settingsPath, JsonSerializer.Serialize(new AppSettings(_placeId, _jobId)));
+        File.WriteAllText(_settingsPath, JsonSerializer.Serialize(new AppSettings(_placeId, _jobId, _selectedBrowserPath)));
         var target = $"https://www.roblox.com/games/start?placeId={Uri.EscapeDataString(place)}&gameInstanceId={Uri.EscapeDataString(job)}";
         try
         {
-            if (!OpenInGuestBrowser(target)) { SetStatus(IsEnglish ? "Microsoft Edge or Google Chrome was not found. Install one to open Roblox in Guest mode." : "Не найден Microsoft Edge или Google Chrome. Установите один из них для открытия Roblox в гостевом режиме."); return; }
+            if (!OpenInSelectedBrowser(target)) { SetStatus(IsEnglish ? "Microsoft Edge or Google Chrome was not found. Install one to open Roblox in Guest mode." : "Не найден Microsoft Edge или Google Chrome. Установите один из них для открытия Roblox в гостевом режиме."); return; }
             SetStatus(IsEnglish ? "Opening the selected Roblox server in a separate Guest browser session." : "Открываю выбранный сервер Roblox в отдельном гостевом сеансе браузера.");
         }
         catch (Exception ex) { SetStatus((IsEnglish ? "Could not open Roblox: " : "Не удалось открыть Roblox: ") + ex.Message); }
@@ -127,7 +130,7 @@ public partial class MainWindow : Window
     private void OpenGame_Click(object sender, RoutedEventArgs e)
     {
         if (!long.TryParse(_placeId, out _)) { SetStatus("Некорректный Place ID в настройках."); return; }
-        if (!OpenInGuestBrowser($"https://www.roblox.com/games/{_placeId}")) { SetStatus(IsEnglish ? "Microsoft Edge or Google Chrome was not found." : "Не найден Microsoft Edge или Google Chrome."); return; }
+        if (!OpenInSelectedBrowser($"https://www.roblox.com/games/{_placeId}")) { SetStatus(IsEnglish ? "Microsoft Edge or Google Chrome was not found." : "Не найден Microsoft Edge или Google Chrome."); return; }
         SetStatus(IsEnglish ? "Roblox opened in a separate Guest browser session." : "Страница Roblox открыта в отдельном гостевом сеансе браузера.");
     }
 
@@ -139,38 +142,72 @@ public partial class MainWindow : Window
         _jobId = ExtractJobId(entered) ?? entered;
         JobIdBox.Text = _jobId;
         Directory.CreateDirectory(Path.GetDirectoryName(_settingsPath)!);
-        File.WriteAllText(_settingsPath, JsonSerializer.Serialize(new AppSettings(_placeId, _jobId)));
+        File.WriteAllText(_settingsPath, JsonSerializer.Serialize(new AppSettings(_placeId, _jobId, _selectedBrowserPath)));
         SetStatus(IsEnglish ? "Settings saved." : "Настройки сохранены.");
     }
 
-    // Opens Roblox in a browser Guest session so the normal browser profile and its signed-in account are not reused.
-    private static bool OpenInGuestBrowser(string url)
+    private bool OpenInSelectedBrowser(string url)
     {
-        var candidates = new[]
-        {
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Microsoft", "Edge", "Application", "msedge.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Microsoft", "Edge", "Application", "msedge.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "Edge", "Application", "msedge.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Google", "Chrome", "Application", "chrome.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Google", "Chrome", "Application", "chrome.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Google", "Chrome", "Application", "chrome.exe")
-        };
-
-        foreach (var executable in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            if (!File.Exists(executable)) continue;
-            var isEdge = Path.GetFileName(executable).Equals("msedge.exe", StringComparison.OrdinalIgnoreCase);
-            var args = isEdge ? $"--guest \"{url}\"" : $"--guest \"{url}\"";
-            try
-            {
-                Process.Start(new ProcessStartInfo(executable, args) { UseShellExecute = false });
-                return true;
-            }
-            catch { /* Try the next installed supported browser. */ }
-        }
-        return false;
+        var browser = BrowserBox?.SelectedItem as BrowserOption;
+        var path = browser?.Path;
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return false;
+        var exe = Path.GetFileName(path).ToLowerInvariant();
+        var mode = exe switch { "firefox.exe" => "-private-window", "opera.exe" => "--private", "vivaldi.exe" => "--incognito", _ => "--guest" };
+        Process.Start(new ProcessStartInfo(path, mode + " \\"" + url + "\\"") { UseShellExecute = false });
+        return true;
     }
 
+    private async void RefreshBrowsers_Click(object sender, RoutedEventArgs e) => await RefreshBrowsersAsync(true);
+
+    private void Browser_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingBrowserSettings || BrowserBox?.SelectedItem is not BrowserOption selected) return;
+        _selectedBrowserPath = selected.Path;
+    }
+
+    private async Task RefreshBrowsersAsync(bool showStatus)
+    {
+        if (BrowserBox == null) return;
+        _loadingBrowserSettings = true;
+        if (RefreshBrowsersButton != null) RefreshBrowsersButton.IsEnabled = false;
+        if (BrowserScanStatus != null) BrowserScanStatus.Text = IsEnglish ? "Searching all fixed drives for browsers..." : "Поиск браузеров на всех локальных дисках...";
+        try
+        {
+            var found = await Task.Run(DiscoverBrowsers);
+            BrowserBox.ItemsSource = found;
+            var preferred = found.FirstOrDefault(x => x.Path.Equals(_selectedBrowserPath, StringComparison.OrdinalIgnoreCase)) ?? found.FirstOrDefault(x => x.Name == "Google Chrome") ?? found.FirstOrDefault();
+            BrowserBox.SelectedItem = preferred;
+            _selectedBrowserPath = preferred?.Path ?? "";
+            if (BrowserScanStatus != null) BrowserScanStatus.Text = found.Count == 0 ? (IsEnglish ? "No supported browsers found." : "Поддерживаемые браузеры не найдены.") : (IsEnglish ? "Found " + found.Count + " browser(s). Chrome is preferred." : "Найдено браузеров: " + found.Count + ". Chrome выбран по умолчанию.");
+            if (showStatus) SetStatus(IsEnglish ? "Browser scan complete: " + found.Count + " found." : "Поиск завершён: " + found.Count);
+        }
+        catch (Exception ex) { if (BrowserScanStatus != null) BrowserScanStatus.Text = ex.Message; }
+        finally { _loadingBrowserSettings = false; if (RefreshBrowsersButton != null) RefreshBrowsersButton.IsEnabled = true; }
+    }
+
+    private static List<BrowserOption> DiscoverBrowsers()
+    {
+        var names = new[] { "chrome.exe", "msedge.exe", "brave.exe", "firefox.exe", "opera.exe", "vivaldi.exe" };
+        var found = new Dictionary<string, BrowserOption>(StringComparer.OrdinalIgnoreCase);
+        var labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["chrome.exe"]="Google Chrome", ["msedge.exe"]="Microsoft Edge", ["brave.exe"]="Brave", ["firefox.exe"]="Mozilla Firefox", ["opera.exe"]="Opera", ["vivaldi.exe"]="Vivaldi" };
+        foreach (var drive in DriveInfo.GetDrives().Where(d => d.IsReady && d.DriveType == DriveType.Fixed))
+        {
+            var stack = new Stack<string>(); stack.Push(drive.RootDirectory.FullName);
+            while (stack.Count > 0)
+            {
+                var dir = stack.Pop();
+                var leaf = Path.GetFileName(dir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                if (new[] { "Windows", "$Recycle.Bin", "System Volume Information", "WindowsApps", "node_modules" }.Contains(leaf, StringComparer.OrdinalIgnoreCase)) continue;
+                try
+                {
+                    foreach (var file in Directory.EnumerateFiles(dir)) { var name = Path.GetFileName(file); if (labels.TryGetValue(name, out var label)) found[file] = new BrowserOption(label, file); }
+                    foreach (var sub in Directory.EnumerateDirectories(dir)) stack.Push(sub);
+                }
+                catch { }
+            }
+        }
+        return found.Values.OrderBy(x => x.Name == "Google Chrome" ? 0 : 1).ThenBy(x => x.Name).ToList();
+    }
     private static string? ExtractJobId(string input)
     {
         if (string.IsNullOrWhiteSpace(input)) return null;
@@ -268,13 +305,15 @@ public partial class MainWindow : Window
 
     private void LoadSettings()
     {
-        try { if (File.Exists(_settingsPath)) { var s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_settingsPath)); if (s != null) { _placeId = s.PlaceId; _jobId = s.JobId ?? ""; } } } catch { }
+        try { if (File.Exists(_settingsPath)) { var s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(_settingsPath)); if (s != null) { _placeId = s.PlaceId; _jobId = s.JobId ?? ""; _selectedBrowserPath = s.BrowserPath ?? ""; } } } catch { }
         PlaceIdBox.Text = _placeId;
         JobIdBox.Text = _jobId;
     }
-    private sealed record AppSettings(string PlaceId, string? JobId = null);
+    private sealed record AppSettings(string PlaceId, string? JobId = null, string? BrowserPath = null);
 }
 
+
+public sealed record BrowserOption(string Name, string Path);
 
 public sealed class AccountAddChoiceWindow : Window
 {
