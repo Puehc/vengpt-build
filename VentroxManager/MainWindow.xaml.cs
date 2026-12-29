@@ -6,6 +6,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Windows;
 using System.Diagnostics;
+using Microsoft.Win32;
 
 namespace VentroxManager;
 
@@ -187,27 +188,98 @@ public partial class MainWindow : Window
 
     private static List<BrowserOption> DiscoverBrowsers()
     {
-        var names = new[] { "chrome.exe", "msedge.exe", "brave.exe", "firefox.exe", "opera.exe", "vivaldi.exe" };
-        var found = new Dictionary<string, BrowserOption>(StringComparer.OrdinalIgnoreCase);
-        var labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["chrome.exe"]="Google Chrome", ["msedge.exe"]="Microsoft Edge", ["brave.exe"]="Brave", ["firefox.exe"]="Mozilla Firefox", ["opera.exe"]="Opera", ["vivaldi.exe"]="Vivaldi" };
-        foreach (var drive in DriveInfo.GetDrives().Where(d => d.IsReady && d.DriveType == DriveType.Fixed))
+        var labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            var stack = new Stack<string>(); stack.Push(drive.RootDirectory.FullName);
-            while (stack.Count > 0)
+            ["chrome.exe"] = "Google Chrome",
+            ["msedge.exe"] = "Microsoft Edge",
+            ["brave.exe"] = "Brave",
+            ["firefox.exe"] = "Mozilla Firefox",
+            ["opera.exe"] = "Opera",
+            ["vivaldi.exe"] = "Vivaldi"
+        };
+        var found = new Dictionary<string, BrowserOption>(StringComparer.OrdinalIgnoreCase);
+
+        void AddPath(string? candidate)
+        {
+            if (string.IsNullOrWhiteSpace(candidate)) return;
+            try
             {
-                var dir = stack.Pop();
-                var leaf = Path.GetFileName(dir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-                if (new[] { "Windows", "$Recycle.Bin", "System Volume Information", "WindowsApps", "node_modules" }.Contains(leaf, StringComparer.OrdinalIgnoreCase)) continue;
-                try
+                candidate = Environment.ExpandEnvironmentVariables(candidate.Trim().Trim('"'));
+                if (Directory.Exists(candidate))
                 {
-                    foreach (var file in Directory.EnumerateFiles(dir)) { var name = Path.GetFileName(file); if (labels.TryGetValue(name, out var label)) found[file] = new BrowserOption(label, file); }
-                    foreach (var sub in Directory.EnumerateDirectories(dir)) stack.Push(sub);
+                    foreach (var name in labels.Keys)
+                    {
+                        var nested = Path.Combine(candidate, name);
+                        if (File.Exists(nested)) AddPath(nested);
+                    }
+                    return;
                 }
-                catch { }
+                if (!File.Exists(candidate)) return;
+                var exeName = Path.GetFileName(candidate);
+                if (labels.TryGetValue(exeName, out var label))
+                    found[Path.GetFullPath(candidate)] = new BrowserOption(label, Path.GetFullPath(candidate));
             }
+            catch { }
         }
-        return found.Values.OrderBy(x => x.Name == "Google Chrome" ? 0 : 1).ThenBy(x => x.Name).ToList();
+
+        // Standard installation locations for system-wide and per-user installs.
+        var roots = new[]
+        {
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)
+        }.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
+        foreach (var root in roots)
+        {
+            AddPath(Path.Combine(root, "Google", "Chrome", "Application", "chrome.exe"));
+            AddPath(Path.Combine(root, "Microsoft", "Edge", "Application", "msedge.exe"));
+            AddPath(Path.Combine(root, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"));
+            AddPath(Path.Combine(root, "Mozilla Firefox", "firefox.exe"));
+            AddPath(Path.Combine(root, "Programs", "Opera", "opera.exe"));
+            AddPath(Path.Combine(root, "Opera", "opera.exe"));
+            AddPath(Path.Combine(root, "Vivaldi", "Application", "vivaldi.exe"));
+            AddPath(Path.Combine(root, "Programs", "Vivaldi", "Application", "vivaldi.exe"));
+        }
+
+        // Windows App Paths registry entries cover custom install folders and other drives.
+        foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+        {
+            try
+            {
+                using var hive = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
+                foreach (var exe in labels.Keys)
+                {
+                    using var key = hive.OpenSubKey(@"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\" + exe);
+                    AddPath(key?.GetValue(null) as string);
+                }
+            }
+            catch { }
+            try
+            {
+                using var hive = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, view);
+                foreach (var exe in labels.Keys)
+                {
+                    using var key = hive.OpenSubKey(@"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\" + exe);
+                    AddPath(key?.GetValue(null) as string);
+                }
+            }
+            catch { }
+        }
+
+        // Also check folders explicitly listed in PATH.
+        var pathValue = Environment.GetEnvironmentVariable("PATH") ?? "";
+        foreach (var folder in pathValue.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            foreach (var exe in labels.Keys)
+                AddPath(Path.Combine(folder.Trim().Trim('"'), exe));
+
+        return found.Values
+            .OrderBy(x => x.Name == "Google Chrome" ? 0 : x.Name == "Microsoft Edge" ? 1 : 2)
+            .ThenBy(x => x.Name)
+            .ToList();
     }
+
     private static string? ExtractJobId(string input)
     {
         if (string.IsNullOrWhiteSpace(input)) return null;
