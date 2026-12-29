@@ -39,11 +39,18 @@ public partial class MainWindow : Window
         {
             try
             {
-                if (!OpenInSelectedBrowser("https://www.roblox.com/login")) throw new InvalidOperationException("Не найден Microsoft Edge или Google Chrome для запуска в гостевом режиме.");
-                MessageBox.Show(this, "Войдите на официальном сайте Roblox в открывшемся браузере. Приложение не получает и не сохраняет пароль. После входа вернитесь сюда и укажите Username.", "Вход через браузер", MessageBoxButton.OK, MessageBoxImage.Information);
-                AddUsernameDialog();
+                if (!OpenInSelectedBrowser("https://www.roblox.com/login"))
+                    throw new InvalidOperationException(IsEnglish
+                        ? "No supported browser was found. Select or install Chrome or Edge in Settings."
+                        : "Поддерживаемый браузер не найден. Выберите или установите Chrome или Edge в настройках.");
+                SetStatus(IsEnglish
+                    ? "Roblox login opened in Guest mode."
+                    : "Страница входа Roblox открыта в гостевом режиме.");
             }
-            catch (Exception ex) { SetStatus("Не удалось открыть браузер: " + ex.Message); }
+            catch (Exception ex)
+            {
+                SetStatus((IsEnglish ? "Could not open browser: " : "Не удалось открыть браузер: ") + ex.Message);
+            }
             return;
         }
         MessageBox.Show(this, "Вставка и извлечение Roblox cookie не поддерживаются: cookie предоставляет доступ к аккаунту. Используйте вход на официальном сайте Roblox.", "Cookie аккаунта", MessageBoxButton.OK, MessageBoxImage.Warning);
