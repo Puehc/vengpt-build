@@ -153,7 +153,7 @@ public partial class MainWindow : Window
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return false;
         var exe = Path.GetFileName(path).ToLowerInvariant();
         var mode = exe switch { "firefox.exe" => "-private-window", "opera.exe" => "--private", "vivaldi.exe" => "--incognito", _ => "--guest" };
-        Process.Start(new ProcessStartInfo(path, mode + " \\"" + url + "\\"") { UseShellExecute = false });
+        Process.Start(new ProcessStartInfo(path, mode + " \"" + url + "\"") { UseShellExecute = false });
         return true;
     }
 
