@@ -5,7 +5,6 @@ using System.Windows.Controls;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Windows;
-using Microsoft.Win32;
 using System.Diagnostics;
 
 namespace VentroxManager;
@@ -28,25 +27,40 @@ public partial class MainWindow : Window
 
     private void Add_Click(object sender, RoutedEventArgs e)
     {
-        var name = UsernameBox.Text.Trim().TrimStart('@');
-        if (string.IsNullOrWhiteSpace(name)) { SetStatus("Введите Roblox username."); return; }
-        if (_accounts.Any(x => x.Username.Equals(name, StringComparison.OrdinalIgnoreCase))) { SetStatus("Этот аккаунт уже добавлен."); return; }
-        _accounts.Add(new AccountItem { Username = name, Status = "Не проверен", Added = DateTime.Now.ToString("dd.MM.yyyy HH:mm") });
-        UsernameBox.Clear(); UpdateCounts(); Log("Добавлен аккаунт: " + name);
+        var choice = new AccountAddChoiceWindow { Owner = this };
+        if (choice.ShowDialog() != true) return;
+        if (choice.LoginSelected)
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo("https://www.roblox.com/login") { UseShellExecute = true });
+                MessageBox.Show(this, "Войдите на официальном сайте Roblox в открывшемся браузере. Приложение не получает и не сохраняет пароль. После входа вернитесь сюда и укажите Username.", "Вход через браузер", MessageBoxButton.OK, MessageBoxImage.Information);
+                AddUsernameDialog();
+            }
+            catch (Exception ex) { SetStatus("Не удалось открыть браузер: " + ex.Message); }
+            return;
+        }
+        MessageBox.Show(this, "Вставка и извлечение Roblox cookie не поддерживаются: cookie предоставляет доступ к аккаунту. Используйте вход на официальном сайте Roblox.", "Cookie аккаунта", MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
-    private void Import_Click(object sender, RoutedEventArgs e)
+    private void AddUsernameDialog()
     {
-        var dlg = new OpenFileDialog { Filter = "Text files (*.txt)|*.txt|All files (*.*)|*.*", Title = "Импорт usernames" };
-        if (dlg.ShowDialog() != true) return;
-        int added = 0;
-        foreach (var raw in File.ReadAllLines(dlg.FileName))
-        {
-            var name = raw.Trim().TrimStart('@');
-            if (name.Length == 0 || _accounts.Any(x => x.Username.Equals(name, StringComparison.OrdinalIgnoreCase))) continue;
-            _accounts.Add(new AccountItem { Username = name, Status = "Не проверен", Added = DateTime.Now.ToString("dd.MM.yyyy HH:mm") }); added++;
-        }
-        UpdateCounts(); Log($"Импортировано аккаунтов: {added}"); SetStatus($"Добавлено: {added}");
+        var dialog = new Window { Title = "Добавить аккаунт", Width = 360, Height = 170, WindowStartupLocation = WindowStartupLocation.CenterOwner, Owner = this, ResizeMode = ResizeMode.NoResize, Background = System.Windows.Media.Brushes.White };
+        var panel = new StackPanel { Margin = new Thickness(16) };
+        panel.Children.Add(new TextBlock { Text = "Введите Roblox Username:", Margin = new Thickness(0,0,0,8), Foreground = System.Windows.Media.Brushes.Black });
+        var input = new TextBox { Height = 28, Margin = new Thickness(0,0,0,12) };
+        panel.Children.Add(input);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        var add = new Button { Content = "Добавить", Width = 90, Margin = new Thickness(0,0,8,0), IsDefault = true };
+        var cancel = new Button { Content = "Отмена", Width = 90, IsCancel = true };
+        add.Click += (_, _) => { dialog.DialogResult = true; dialog.Close(); };
+        buttons.Children.Add(add); buttons.Children.Add(cancel); panel.Children.Add(buttons); dialog.Content = panel;
+        if (dialog.ShowDialog() != true) return;
+        var name = input.Text.Trim().TrimStart('@');
+        if (string.IsNullOrWhiteSpace(name)) { SetStatus("Username не указан."); return; }
+        if (_accounts.Any(a => a.Username.Equals(name, StringComparison.OrdinalIgnoreCase))) { SetStatus("Этот аккаунт уже добавлен."); return; }
+        _accounts.Add(new AccountItem { Username = name, Status = "Добавлен", Added = DateTime.Now.ToString("dd.MM.yyyy HH:mm") });
+        UpdateCounts(); Log("Добавлен аккаунт: " + name); SetStatus("Аккаунт добавлен. Факт авторизации не проверялся.");
     }
 
     private async void Check_Click(object sender, RoutedEventArgs e)
@@ -126,6 +140,26 @@ public partial class MainWindow : Window
         PlaceIdBox.Text = _placeId;
     }
     private sealed record AppSettings(string PlaceId);
+}
+
+
+public sealed class AccountAddChoiceWindow : Window
+{
+    public bool LoginSelected { get; private set; }
+    public AccountAddChoiceWindow()
+    {
+        Title = "Добавить аккаунт"; Width = 390; Height = 205;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner; ResizeMode = ResizeMode.NoResize;
+        Background = System.Windows.Media.Brushes.White;
+        var panel = new StackPanel { Margin = new Thickness(18) };
+        panel.Children.Add(new TextBlock { Text = "Выберите способ добавления аккаунта", FontSize = 16, FontWeight = FontWeights.SemiBold, Foreground = System.Windows.Media.Brushes.Black, Margin = new Thickness(0,0,0,16) });
+        var login = new Button { Content = "Логин и пароль (войти в браузере)", Height = 36, Margin = new Thickness(0,0,0,10) };
+        var cookie = new Button { Content = "Cookie аккаунта", Height = 36, Margin = new Thickness(0,0,0,10) };
+        var cancel = new Button { Content = "Отмена", Height = 30, Width = 90, HorizontalAlignment = HorizontalAlignment.Right, IsCancel = true };
+        login.Click += (_, _) => { LoginSelected = true; DialogResult = true; Close(); };
+        cookie.Click += (_, _) => { LoginSelected = false; DialogResult = true; Close(); };
+        panel.Children.Add(login); panel.Children.Add(cookie); panel.Children.Add(cancel); Content = panel;
+    }
 }
 
 public sealed class AccountItem : System.ComponentModel.INotifyPropertyChanged
