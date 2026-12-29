@@ -251,7 +251,7 @@ public partial class MainWindow : Window
                 using var hive = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
                 foreach (var exe in labels.Keys)
                 {
-                    using var key = hive.OpenSubKey(@"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\" + exe);
+                    using var key = hive.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + exe);
                     AddPath(key?.GetValue(null) as string);
                 }
             }
@@ -261,7 +261,7 @@ public partial class MainWindow : Window
                 using var hive = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, view);
                 foreach (var exe in labels.Keys)
                 {
-                    using var key = hive.OpenSubKey(@"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\" + exe);
+                    using var key = hive.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\" + exe);
                     AddPath(key?.GetValue(null) as string);
                 }
             }
