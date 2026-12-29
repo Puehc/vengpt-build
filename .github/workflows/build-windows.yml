@@ -1,0 +1,47 @@
+
+name: Build Ventrox for Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'VentroxManager/**'
+      - 'VentroxLicenseCenter/**'
+      - 'build-windows.ps1'
+      - '.github/workflows/build-windows.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build applications
+        shell: pwsh
+        run: ./build-windows.ps1
+
+      - name: Upload Ventrox Manager
+        uses: actions/upload-artifact@v4
+        with:
+          name: VentroxManager-Windows
+          path: VentroxManager/bin/Release/net8.0-windows/win-x64/publish/VentroxManager.exe
+          if-no-files-found: error
+
+      - name: Upload License Center
+        uses: actions/upload-artifact@v4
+        with:
+          name: VentroxLicenseCenter-Windows
+          path: VentroxLicenseCenter/bin/Release/net8.0-windows/win-x64/publish/VentroxLicenseCenter.exe
+          if-no-files-found: error
